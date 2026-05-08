@@ -1,0 +1,957 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Lithograph — Image to Text Mosaic</title>
+<meta name="description" content="Reproduce any image as a mosaic made from the text of your choice." />
+
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght,SOFT@9..144,300..900,0..100&family=Instrument+Sans:ital,wght@0,400..700;1,400..700&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+
+<style>
+:root {
+  --paper:        #f1ebdf;
+  --paper-deep:   #e8dfcc;
+  --paper-line:   #d6cab1;
+  --ink:          #15110d;
+  --ink-soft:     #44382a;
+  --ink-mute:     #7a6a50;
+  --rust:         #b8542c;
+  --rust-deep:    #8a3d1f;
+  --shadow:       0 1px 0 rgba(21,17,13,.06), 0 8px 24px -12px rgba(21,17,13,.18);
+
+  --font-display: 'Fraunces', 'Times New Roman', serif;
+  --font-body:    'Instrument Sans', system-ui, sans-serif;
+  --font-mono:    'JetBrains Mono', ui-monospace, monospace;
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; }
+
+body {
+  font-family: var(--font-body);
+  color: var(--ink);
+  background:
+    radial-gradient(1200px 600px at 80% -10%, rgba(184,84,44,.08), transparent 60%),
+    radial-gradient(900px 500px at -10% 110%, rgba(21,17,13,.06), transparent 60%),
+    var(--paper);
+  background-attachment: fixed;
+  min-height: 100vh;
+  font-size: 15px;
+  line-height: 1.45;
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+/* subtle paper grain */
+body::before {
+  content: '';
+  position: fixed; inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  background-image: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='160' height='160'><filter id='n'><feTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 0.08  0 0 0 0 0.07  0 0 0 0 0.05  0 0 0 0.5 0'/></filter><rect width='100%' height='100%' filter='url(%23n)'/></svg>");
+  opacity: .35;
+  mix-blend-mode: multiply;
+}
+
+/* ─────────────── header ─────────────── */
+header.masthead {
+  position: relative;
+  z-index: 1;
+  padding: 28px 40px 22px;
+  border-bottom: 1px solid var(--paper-line);
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 32px;
+  flex-wrap: wrap;
+}
+.brand {
+  display: flex; align-items: baseline; gap: 14px;
+}
+.brand .glyph {
+  font-family: var(--font-display);
+  font-weight: 600;
+  font-size: 34px;
+  letter-spacing: -0.02em;
+  font-variation-settings: "opsz" 144, "SOFT" 30;
+  color: var(--ink);
+}
+.brand .glyph em {
+  font-style: italic;
+  color: var(--rust);
+  font-weight: 400;
+}
+.brand .tag {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.18em;
+  color: var(--ink-mute);
+  border-left: 1px solid var(--paper-line);
+  padding-left: 14px;
+}
+.dateline {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--ink-mute);
+}
+.dateline span { color: var(--ink); }
+
+/* ─────────────── layout ─────────────── */
+main.layout {
+  position: relative; z-index: 1;
+  display: grid;
+  grid-template-columns: 380px 1fr;
+  min-height: calc(100vh - 90px);
+}
+@media (max-width: 920px) {
+  main.layout { grid-template-columns: 1fr; }
+}
+
+/* ─────────────── controls panel ─────────────── */
+aside.controls {
+  border-right: 1px solid var(--paper-line);
+  padding: 32px 32px 60px;
+  background: linear-gradient(180deg, transparent, rgba(232,223,204,.35));
+}
+@media (max-width: 920px) {
+  aside.controls { border-right: none; border-bottom: 1px solid var(--paper-line); }
+}
+.section-label {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  letter-spacing: 0.22em;
+  text-transform: uppercase;
+  color: var(--ink-mute);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 0 0 12px;
+}
+.section-label::before {
+  content: ''; flex: 0 0 18px;
+  height: 1px; background: var(--ink-mute);
+}
+.field-group { margin-bottom: 28px; }
+
+/* drop zone */
+.drop {
+  position: relative;
+  border: 1.5px dashed var(--ink-mute);
+  border-radius: 4px;
+  padding: 28px 16px;
+  text-align: center;
+  background: rgba(255,255,255,.35);
+  cursor: pointer;
+  transition: all .2s ease;
+}
+.drop:hover, .drop.drag {
+  border-color: var(--rust);
+  background: rgba(184,84,44,.06);
+}
+.drop input { display: none; }
+.drop .icon {
+  font-family: var(--font-display);
+  font-size: 36px;
+  font-weight: 300;
+  font-style: italic;
+  color: var(--rust);
+  line-height: 1;
+  margin-bottom: 8px;
+  font-variation-settings: "opsz" 144;
+}
+.drop .primary {
+  font-family: var(--font-display);
+  font-size: 17px;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+}
+.drop .secondary {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.16em;
+  color: var(--ink-mute);
+  margin-top: 4px;
+}
+.drop.has-file { padding: 14px 16px; text-align: left; display: flex; align-items: center; gap: 12px;}
+.drop.has-file .thumb {
+  width: 44px; height: 44px; border-radius: 2px;
+  background-size: cover; background-position: center;
+  border: 1px solid var(--paper-line);
+  flex-shrink: 0;
+}
+.drop.has-file .meta { flex: 1; min-width: 0; }
+.drop.has-file .name {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--ink);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.drop.has-file .dim {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--ink-mute);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+}
+.drop.has-file .icon { display: none; }
+.drop.has-file .primary, .drop.has-file .secondary { display: none; }
+
+/* text input */
+textarea.text-input {
+  width: 100%;
+  min-height: 86px;
+  padding: 12px 14px;
+  border: 1px solid var(--paper-line);
+  border-radius: 3px;
+  background: rgba(255,255,255,.55);
+  font-family: var(--font-mono);
+  font-size: 13px;
+  color: var(--ink);
+  resize: vertical;
+  outline: none;
+  transition: border .2s;
+}
+textarea.text-input:focus { border-color: var(--rust); background: white; }
+.hint {
+  font-family: var(--font-mono);
+  font-size: 10px;
+  color: var(--ink-mute);
+  letter-spacing: 0.08em;
+  margin-top: 6px;
+}
+
+/* slider */
+.slider-row {
+  display: flex; align-items: baseline; justify-content: space-between;
+  margin-bottom: 8px;
+}
+.slider-row .name {
+  font-family: var(--font-display);
+  font-size: 16px;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+}
+.slider-row .val {
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--rust);
+  font-weight: 500;
+  letter-spacing: 0.05em;
+}
+input[type="range"] {
+  -webkit-appearance: none; appearance: none;
+  width: 100%; height: 22px; background: transparent;
+  cursor: pointer; outline: none;
+}
+input[type="range"]::-webkit-slider-runnable-track {
+  height: 2px; background: var(--ink-mute); border: none;
+}
+input[type="range"]::-moz-range-track {
+  height: 2px; background: var(--ink-mute); border: none;
+}
+input[type="range"]::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  width: 16px; height: 16px; border-radius: 50%;
+  background: var(--paper); border: 2px solid var(--rust);
+  margin-top: -7px;
+  transition: transform .15s;
+}
+input[type="range"]::-moz-range-thumb {
+  width: 16px; height: 16px; border-radius: 50%;
+  background: var(--paper); border: 2px solid var(--rust);
+  transition: transform .15s;
+}
+input[type="range"]:hover::-webkit-slider-thumb { transform: scale(1.15); background: var(--rust); }
+input[type="range"]:hover::-moz-range-thumb { transform: scale(1.15); background: var(--rust); }
+
+/* segmented control */
+.segmented {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  border: 1px solid var(--ink);
+  border-radius: 2px;
+  overflow: hidden;
+}
+.segmented label {
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  text-align: center;
+  padding: 9px 4px;
+  cursor: pointer;
+  background: transparent;
+  border-right: 1px solid var(--ink);
+  color: var(--ink-soft);
+  transition: all .15s;
+  user-select: none;
+}
+.segmented label:last-child { border-right: none; }
+.segmented input { display: none; }
+.segmented label:hover { background: rgba(184,84,44,.08); color: var(--ink); }
+.segmented input:checked + label,
+.segmented label:has(input:checked) { background: var(--ink); color: var(--paper); }
+
+/* color swatches */
+.swatches {
+  display: flex; gap: 8px; flex-wrap: wrap;
+}
+.swatch {
+  width: 32px; height: 32px;
+  border-radius: 50%;
+  cursor: pointer;
+  border: 2px solid transparent;
+  transition: transform .15s;
+  position: relative;
+}
+.swatch::after {
+  content: ''; position: absolute; inset: -4px;
+  border-radius: 50%;
+  border: 1px solid transparent;
+  transition: border-color .15s;
+}
+.swatch:hover { transform: scale(1.1); }
+.swatch.active::after { border-color: var(--rust); }
+.swatch.custom-wrap {
+  border: 1.5px dashed var(--ink-mute);
+  display: flex; align-items: center; justify-content: center;
+  background: var(--paper);
+  font-family: var(--font-mono);
+  font-size: 11px; color: var(--ink-mute);
+  overflow: hidden;
+  position: relative;
+}
+.swatch.custom-wrap input[type="color"] {
+  position: absolute; inset: 0; opacity: 0; cursor: pointer; border: none; padding: 0;
+}
+
+/* action buttons */
+.actions { display: flex; gap: 10px; margin-top: 32px; }
+button.btn {
+  flex: 1;
+  font-family: var(--font-display);
+  font-size: 15px;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+  padding: 14px 16px;
+  border-radius: 2px;
+  border: 1px solid var(--ink);
+  cursor: pointer;
+  transition: all .15s;
+  background: var(--paper);
+  color: var(--ink);
+}
+button.btn:hover { background: var(--ink); color: var(--paper); }
+button.btn.primary {
+  background: var(--ink);
+  color: var(--paper);
+  border-color: var(--ink);
+}
+button.btn.primary:hover {
+  background: var(--rust);
+  border-color: var(--rust);
+}
+button.btn.primary em {
+  font-style: italic;
+  color: var(--rust);
+  margin-left: 4px;
+  font-family: var(--font-display);
+}
+button.btn.primary:hover em { color: var(--paper); }
+button.btn:disabled { opacity: 0.4; cursor: not-allowed; }
+button.btn:disabled:hover { background: var(--paper); color: var(--ink); }
+
+/* ─────────────── canvas stage ─────────────── */
+section.stage {
+  position: relative;
+  padding: 40px;
+  display: flex;
+  flex-direction: column;
+}
+.stage-head {
+  display: flex; justify-content: space-between; align-items: baseline;
+  margin-bottom: 18px;
+  border-bottom: 1px solid var(--paper-line);
+  padding-bottom: 14px;
+}
+.stage-title {
+  font-family: var(--font-display);
+  font-size: 20px;
+  font-weight: 500;
+  letter-spacing: -0.01em;
+}
+.stage-title em {
+  font-style: italic;
+  color: var(--rust);
+  font-weight: 400;
+}
+.stage-meta {
+  font-family: var(--font-mono);
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.14em;
+  color: var(--ink-mute);
+  display: flex; gap: 18px;
+}
+.stage-meta span strong { color: var(--ink); font-weight: 500; }
+
+.canvas-wrap {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background:
+    repeating-linear-gradient(0deg, transparent 0 23px, rgba(21,17,13,.025) 23px 24px),
+    repeating-linear-gradient(90deg, transparent 0 23px, rgba(21,17,13,.025) 23px 24px),
+    var(--paper-deep);
+  border: 1px solid var(--paper-line);
+  border-radius: 2px;
+  padding: 32px;
+  min-height: 300px;
+  position: relative;
+  overflow: auto;
+}
+canvas#out {
+  max-width: 100%;
+  max-height: 75vh;
+  height: auto;
+  box-shadow: var(--shadow);
+  background: white;
+  display: block;
+}
+.empty-state {
+  text-align: center;
+  color: var(--ink-mute);
+  max-width: 380px;
+}
+.empty-state .mark {
+  font-family: var(--font-display);
+  font-size: 90px;
+  font-style: italic;
+  font-weight: 300;
+  font-variation-settings: "opsz" 144, "SOFT" 100;
+  line-height: 1;
+  color: var(--rust);
+  opacity: 0.5;
+  margin-bottom: 12px;
+}
+.empty-state h2 {
+  font-family: var(--font-display);
+  font-weight: 400;
+  font-size: 22px;
+  letter-spacing: -0.01em;
+  color: var(--ink);
+  margin: 0 0 8px;
+}
+.empty-state p {
+  font-family: var(--font-body);
+  font-size: 14px;
+  color: var(--ink-soft);
+  margin: 0;
+}
+
+/* footer */
+footer.foot {
+  position: relative; z-index: 1;
+  padding: 18px 40px;
+  border-top: 1px solid var(--paper-line);
+  font-family: var(--font-mono);
+  font-size: 10.5px;
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: var(--ink-mute);
+  display: flex; justify-content: space-between; gap: 24px; flex-wrap: wrap;
+}
+footer.foot a { color: var(--rust); text-decoration: none; }
+footer.foot a:hover { text-decoration: underline; }
+
+/* spinner */
+.busy {
+  position: absolute; inset: 0;
+  background: rgba(241,235,223,.7);
+  display: none;
+  align-items: center; justify-content: center;
+  z-index: 5;
+}
+.busy.show { display: flex; }
+.busy .spin {
+  width: 28px; height: 28px;
+  border: 2px solid var(--paper-line);
+  border-top-color: var(--rust);
+  border-radius: 50%;
+  animation: spin 0.7s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* fade-in for first paint */
+.fade-in {
+  animation: fadeIn .6s ease both;
+}
+@keyframes fadeIn {
+  from { opacity: 0; transform: translateY(6px); }
+  to   { opacity: 1; transform: none; }
+}
+</style>
+</head>
+
+<body>
+
+<header class="masthead fade-in">
+  <div class="brand">
+    <div class="glyph">Lithograph<em>·</em></div>
+    <div class="tag">A Typographic Image Press</div>
+  </div>
+  <div class="dateline">
+    No. 001 — Edition <span id="dateStr">…</span>
+  </div>
+</header>
+
+<main class="layout">
+
+  <aside class="controls fade-in" style="animation-delay:.1s">
+
+    <div class="field-group">
+      <p class="section-label">I — Source Image</p>
+      <label class="drop" id="drop">
+        <input type="file" id="file" accept="image/*" />
+        <div class="icon">+</div>
+        <div class="primary">Drop or choose an image</div>
+        <div class="secondary">PNG · JPG · WEBP</div>
+        <div class="thumb" id="thumb"></div>
+        <div class="meta">
+          <div class="name" id="fname"></div>
+          <div class="dim" id="fdim"></div>
+        </div>
+      </label>
+    </div>
+
+    <div class="field-group">
+      <p class="section-label">II — Mosaic Text</p>
+      <textarea id="text" class="text-input" spellcheck="false">THE QUICK BROWN FOX JUMPS OVER THE LAZY DOG · </textarea>
+      <div class="hint">Letters cycle through this string, one per cell.</div>
+    </div>
+
+    <div class="field-group">
+      <div class="slider-row">
+        <span class="name">Density</span>
+        <span class="val" id="densityVal">160 cols</span>
+      </div>
+      <input type="range" id="density" min="40" max="360" value="160" step="2" />
+    </div>
+
+    <div class="field-group">
+      <div class="slider-row">
+        <span class="name">Letter weight</span>
+        <span class="val" id="weightVal">500</span>
+      </div>
+      <input type="range" id="weight" min="100" max="900" value="500" step="100" />
+    </div>
+
+    <div class="field-group">
+      <div class="slider-row">
+        <span class="name">Contrast</span>
+        <span class="val" id="contrastVal">1.00×</span>
+      </div>
+      <input type="range" id="contrast" min="0.5" max="2.5" value="1" step="0.05" />
+    </div>
+
+    <div class="field-group">
+      <p class="section-label">III — Color</p>
+      <div class="segmented" id="modeSeg">
+        <label><input type="radio" name="mode" value="color" checked />Color</label>
+        <label><input type="radio" name="mode" value="grayscale" />Grayscale</label>
+        <label><input type="radio" name="mode" value="mono" />Monotone</label>
+      </div>
+    </div>
+
+    <div class="field-group">
+      <p class="section-label">IV — Background</p>
+      <div class="swatches" id="bgSwatches">
+        <div class="swatch active" data-color="#ffffff" style="background:#fff;border:1px solid var(--paper-line)"></div>
+        <div class="swatch" data-color="#15110d" style="background:#15110d"></div>
+        <div class="swatch" data-color="#f1ebdf" style="background:#f1ebdf;border:1px solid var(--paper-line)"></div>
+        <div class="swatch" data-color="#0a1f3d" style="background:#0a1f3d"></div>
+        <div class="swatch" data-color="#3d0a1a" style="background:#3d0a1a"></div>
+        <div class="swatch custom-wrap" title="Custom">
+          ✎<input type="color" id="bgCustom" value="#ffffff" />
+        </div>
+      </div>
+    </div>
+
+    <div class="actions">
+      <button class="btn" id="btnReset">Reset</button>
+      <button class="btn primary" id="btnDownload" disabled>Download<em>↓</em></button>
+    </div>
+
+  </aside>
+
+  <section class="stage fade-in" style="animation-delay:.2s">
+    <div class="stage-head">
+      <div class="stage-title">The <em>Print</em></div>
+      <div class="stage-meta">
+        <span>Cols <strong id="metaCols">—</strong></span>
+        <span>Rows <strong id="metaRows">—</strong></span>
+        <span>Glyphs <strong id="metaCells">—</strong></span>
+      </div>
+    </div>
+    <div class="canvas-wrap" id="canvasWrap">
+      <div class="empty-state" id="emptyState">
+        <div class="mark">A</div>
+        <h2>Awaiting an image</h2>
+        <p>Drop a photograph, illustration, or portrait into the press on the left. It will be reset in the text of your choosing.</p>
+      </div>
+      <canvas id="out" style="display:none"></canvas>
+      <div class="busy" id="busy"><div class="spin"></div></div>
+    </div>
+  </section>
+
+</main>
+
+<footer class="foot">
+  <div>© Lithograph — A small instrument for typographic images.</div>
+  <div>Built with HTML · Canvas · No data leaves your browser.</div>
+</footer>
+
+<script>
+(() => {
+  // ───────── elements ─────────
+  const $ = id => document.getElementById(id);
+  const drop      = $('drop');
+  const fileInput = $('file');
+  const thumb     = $('thumb');
+  const fname     = $('fname');
+  const fdim      = $('fdim');
+  const textArea  = $('text');
+  const density   = $('density');
+  const densityVal= $('densityVal');
+  const weight    = $('weight');
+  const weightVal = $('weightVal');
+  const contrast  = $('contrast');
+  const contrastVal = $('contrastVal');
+  const out       = $('out');
+  const busy      = $('busy');
+  const empty     = $('emptyState');
+  const btnDl     = $('btnDownload');
+  const btnReset  = $('btnReset');
+  const metaCols  = $('metaCols');
+  const metaRows  = $('metaRows');
+  const metaCells = $('metaCells');
+
+  // ───────── date ─────────
+  const d = new Date();
+  $('dateStr').textContent = d.toLocaleDateString('en-GB', { day:'2-digit', month:'short', year:'numeric' });
+
+  // ───────── state ─────────
+  let img = null;          // HTMLImageElement
+  let imgName = '';
+  let bgColor = '#ffffff';
+  let mode = 'color';      // color | grayscale | mono
+  let renderTimer = null;
+
+  // ───────── file upload ─────────
+  drop.addEventListener('click', e => {
+    if (e.target.tagName !== 'INPUT') fileInput.click();
+  });
+  fileInput.addEventListener('change', e => {
+    if (e.target.files[0]) loadFile(e.target.files[0]);
+  });
+  ['dragenter','dragover'].forEach(ev =>
+    drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.add('drag'); }));
+  ['dragleave','drop'].forEach(ev =>
+    drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove('drag'); }));
+  drop.addEventListener('drop', e => {
+    const f = e.dataTransfer.files[0];
+    if (f && f.type.startsWith('image/')) loadFile(f);
+  });
+
+  function loadFile(file) {
+    imgName = file.name;
+    const url = URL.createObjectURL(file);
+    const i = new Image();
+    i.onload = () => {
+      img = i;
+      // update drop UI
+      drop.classList.add('has-file');
+      thumb.style.backgroundImage = `url(${url})`;
+      fname.textContent = file.name;
+      fdim.textContent  = `${i.naturalWidth} × ${i.naturalHeight} · ${formatBytes(file.size)}`;
+      empty.style.display = 'none';
+      out.style.display = 'block';
+      btnDl.disabled = false;
+      scheduleRender();
+    };
+    i.src = url;
+  }
+
+  function formatBytes(b) {
+    if (b < 1024) return b + ' B';
+    if (b < 1024*1024) return (b/1024).toFixed(1) + ' KB';
+    return (b/1024/1024).toFixed(2) + ' MB';
+  }
+
+  // ───────── controls wiring ─────────
+  textArea.addEventListener('input', scheduleRender);
+  density.addEventListener('input', () => {
+    densityVal.textContent = `${density.value} cols`;
+    scheduleRender();
+  });
+  weight.addEventListener('input', () => {
+    weightVal.textContent = weight.value;
+    scheduleRender();
+  });
+  contrast.addEventListener('input', () => {
+    contrastVal.textContent = parseFloat(contrast.value).toFixed(2) + '×';
+    scheduleRender();
+  });
+
+  document.querySelectorAll('input[name="mode"]').forEach(r =>
+    r.addEventListener('change', e => {
+      mode = e.target.value;
+      scheduleRender();
+    })
+  );
+
+  // background swatches
+  document.querySelectorAll('#bgSwatches .swatch').forEach(s => {
+    s.addEventListener('click', () => {
+      const color = s.dataset.color;
+      if (!color) return; // custom handled separately
+      document.querySelectorAll('#bgSwatches .swatch').forEach(x => x.classList.remove('active'));
+      s.classList.add('active');
+      bgColor = color;
+      scheduleRender();
+    });
+  });
+  $('bgCustom').addEventListener('input', e => {
+    bgColor = e.target.value;
+    document.querySelectorAll('#bgSwatches .swatch').forEach(x => x.classList.remove('active'));
+    e.target.parentElement.classList.add('active');
+    e.target.parentElement.style.background = bgColor;
+    scheduleRender();
+  });
+
+  // reset
+  btnReset.addEventListener('click', () => {
+    if (!confirm('Clear image and reset all controls?')) return;
+    img = null;
+    fileInput.value = '';
+    drop.classList.remove('has-file');
+    empty.style.display = 'block';
+    out.style.display = 'none';
+    btnDl.disabled = true;
+    textArea.value = 'THE QUICK BROWN FOX JUMPS OVER THE LAZY DOG · ';
+    density.value = 160; densityVal.textContent = '160 cols';
+    weight.value = 500; weightVal.textContent = '500';
+    contrast.value = 1; contrastVal.textContent = '1.00×';
+    metaCols.textContent = metaRows.textContent = metaCells.textContent = '—';
+  });
+
+  // download
+  btnDl.addEventListener('click', () => {
+    if (!img) return;
+    out.toBlob(blob => {
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      const base = imgName.replace(/\.[^/.]+$/, '') || 'lithograph';
+      a.href = url;
+      a.download = `${base}-mosaic.png`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1500);
+    }, 'image/png');
+  });
+
+  // ───────── render ─────────
+  function scheduleRender() {
+    if (!img) return;
+    clearTimeout(renderTimer);
+    busy.classList.add('show');
+    renderTimer = setTimeout(() => {
+      requestAnimationFrame(() => {
+        try { render(); } finally { busy.classList.remove('show'); }
+      });
+    }, 90);
+  }
+
+  function render() {
+    const text = (textArea.value || 'TEXT');
+    const cols = parseInt(density.value, 10);
+
+    // cell dimensions in output px (a comfortable size for export)
+    const cellW = 12;
+    const cellH = 20;
+    const charAspect = cellW / cellH; // 0.6 — character cells are taller than wide
+
+    // Preserve the source image's aspect ratio in the output.
+    //   output_w / output_h  must equal  img_w / img_h
+    //   (cols·cellW) / (rows·cellH) = img_w / img_h
+    //   rows = cols · (img_h/img_w) · (cellW/cellH)
+    const rows = Math.max(1, Math.round(cols * (img.naturalHeight / img.naturalWidth) * charAspect));
+
+    out.width  = cols * cellW;
+    out.height = rows * cellH;
+
+    // sample source down to cols × rows
+    const sampler = document.createElement('canvas');
+    sampler.width = cols; sampler.height = rows;
+    const sctx = sampler.getContext('2d');
+    sctx.imageSmoothingEnabled = true;
+    sctx.imageSmoothingQuality = 'high';
+    sctx.drawImage(img, 0, 0, cols, rows);
+    const data = sctx.getImageData(0, 0, cols, rows).data;
+
+    // draw output
+    const ctx = out.getContext('2d');
+    ctx.fillStyle = bgColor;
+    ctx.fillRect(0, 0, out.width, out.height);
+
+    const w = parseInt(weight.value, 10);
+    ctx.font = `${w} ${cellH * 0.95}px "JetBrains Mono", ui-monospace, monospace`;
+    ctx.textBaseline = 'top';
+    ctx.textAlign = 'center';
+
+    // Strip unprintable / line breaks from text
+    const chars = [...text].filter(c => c.charCodeAt(0) >= 32);
+    if (chars.length === 0) chars.push('•');
+
+    const k = parseFloat(contrast.value);
+    const bgRgb = hexToRgb(bgColor);
+    const bgLum = luminance(bgRgb);
+    // For monotone, choose the FG color: if bg is dark, use light ink; else use dark ink
+    const monoFg = bgLum > 0.5 ? hexToRgb('#15110d') : hexToRgb('#f1ebdf');
+
+    let idx = 0;
+    for (let y = 0; y < rows; y++) {
+      for (let x = 0; x < cols; x++) {
+        const i = (y * cols + x) * 4;
+        let r = data[i], g = data[i+1], b = data[i+2];
+        const a = data[i+3] / 255;
+
+        // apply contrast around 128
+        r = clamp((r - 128) * k + 128);
+        g = clamp((g - 128) * k + 128);
+        b = clamp((b - 128) * k + 128);
+
+        let fr, fg_, fb;
+        if (mode === 'grayscale') {
+          const lum = 0.299*r + 0.587*g + 0.114*b;
+          fr = fg_ = fb = lum;
+        } else if (mode === 'mono') {
+          // use the source luminance to interpolate between bg and monoFg
+          const lum = (0.299*r + 0.587*g + 0.114*b) / 255; // 0..1, bright source pixels
+          // We want bright source to map to "ink" (more visible) and dark to fade toward bg
+          // But actually a viewer's intuition: bright pixel = light glyph; for printing: bright pixel = less ink
+          // So invert: dark pixel -> strong ink, bright pixel -> closer to bg
+          const t = 1 - lum; // 1 = full ink, 0 = bg
+          fr = bgRgb.r + (monoFg.r - bgRgb.r) * t;
+          fg_ = bgRgb.g + (monoFg.g - bgRgb.g) * t;
+          fb = bgRgb.b + (monoFg.b - bgRgb.b) * t;
+        } else {
+          fr = r; fg_ = g; fb = b;
+        }
+
+        // blend with bg by alpha
+        if (a < 1) {
+          fr = bgRgb.r + (fr - bgRgb.r) * a;
+          fg_ = bgRgb.g + (fg_ - bgRgb.g) * a;
+          fb = bgRgb.b + (fb - bgRgb.b) * a;
+        }
+
+        ctx.fillStyle = `rgb(${fr|0},${fg_|0},${fb|0})`;
+        const ch = chars[idx % chars.length];
+        ctx.fillText(ch, x * cellW + cellW/2, y * cellH);
+        idx++;
+      }
+    }
+
+    // metadata
+    metaCols.textContent  = cols;
+    metaRows.textContent  = rows;
+    metaCells.textContent = (cols * rows).toLocaleString();
+  }
+
+  function clamp(v) { return v < 0 ? 0 : v > 255 ? 255 : v; }
+  function hexToRgb(h) {
+    h = h.replace('#','');
+    if (h.length === 3) h = h.split('').map(c => c+c).join('');
+    return { r: parseInt(h.slice(0,2),16), g: parseInt(h.slice(2,4),16), b: parseInt(h.slice(4,6),16) };
+  }
+  function luminance({r,g,b}) {
+    return (0.299*r + 0.587*g + 0.114*b) / 255;
+  }
+
+  // ───────── starter sample (so the canvas isn't empty on load) ─────────
+  function loadSample() {
+    // a small generated gradient + shapes so first paint shows the effect
+    const c = document.createElement('canvas');
+    c.width = 600; c.height = 600;
+    const cx = c.getContext('2d');
+
+    // soft warm gradient
+    const grad = cx.createLinearGradient(0, 0, 600, 600);
+    grad.addColorStop(0, '#f6c89f');
+    grad.addColorStop(0.5, '#cd6155');
+    grad.addColorStop(1, '#1f2a44');
+    cx.fillStyle = grad;
+    cx.fillRect(0, 0, 600, 600);
+
+    // sun
+    const r2 = cx.createRadialGradient(420, 200, 10, 420, 200, 180);
+    r2.addColorStop(0, '#fff7c2');
+    r2.addColorStop(0.5, 'rgba(255,200,120,0.6)');
+    r2.addColorStop(1, 'rgba(255,200,120,0)');
+    cx.fillStyle = r2;
+    cx.fillRect(0, 0, 600, 600);
+
+    // mountains
+    cx.fillStyle = '#3a2238';
+    cx.beginPath();
+    cx.moveTo(0, 460); cx.lineTo(140, 320); cx.lineTo(260, 430);
+    cx.lineTo(380, 280); cx.lineTo(520, 410); cx.lineTo(600, 360);
+    cx.lineTo(600, 600); cx.lineTo(0, 600); cx.closePath(); cx.fill();
+
+    cx.fillStyle = '#1a0f1d';
+    cx.beginPath();
+    cx.moveTo(0, 540); cx.lineTo(160, 470); cx.lineTo(320, 520);
+    cx.lineTo(460, 460); cx.lineTo(600, 510); cx.lineTo(600, 600);
+    cx.lineTo(0, 600); cx.closePath(); cx.fill();
+
+    img = new Image();
+    img.onload = () => {
+      drop.classList.add('has-file');
+      thumb.style.backgroundImage = `url(${img.src})`;
+      fname.textContent = 'sample-sunset.png';
+      fdim.textContent = '600 × 600 · sample';
+      imgName = 'sample-sunset';
+      empty.style.display = 'none';
+      out.style.display = 'block';
+      btnDl.disabled = false;
+      scheduleRender();
+    };
+    img.src = c.toDataURL();
+  }
+
+  // initial labels
+  densityVal.textContent = `${density.value} cols`;
+  weightVal.textContent = weight.value;
+  contrastVal.textContent = parseFloat(contrast.value).toFixed(2) + '×';
+
+  // load sample after fonts are ready (so the first render uses the right font metrics)
+  if (document.fonts && document.fonts.ready) {
+    document.fonts.ready.then(loadSample);
+  } else {
+    setTimeout(loadSample, 300);
+  }
+})();
+</script>
+
+</body>
+</html>
